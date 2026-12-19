@@ -17,7 +17,7 @@
 | Membre | Rôle / Contribution |
 | :--- | :--- |
 | **Ilyas SEKHSOUKHI** | À compléter |
-| **Mouhamed Benaounia** | À compléter |
+| **Mohamed Benaounia** | À compléter |
 | **Youness Mhanna** | À compléter |
 | **Mehdi Amekyoud** | À compléter |
 
