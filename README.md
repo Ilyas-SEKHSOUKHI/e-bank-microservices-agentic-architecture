@@ -1,18 +1,13 @@
-# E-Bank — Architecture Micro-services Agentiques
+# 🏦 Plateforme E-Banking Microservices & Agent AI (Spring Boot / Spring Cloud / Spring AI)
 
-![Java](https://img.shields.io/badge/Java-17-ED8B00?logo=openjdk&logoColor=white)
-![Spring Boot](https://img.shields.io/badge/Spring%20Boot-4.2.1-6DB33F?logo=springboot&logoColor=white)
-![Spring Cloud](https://img.shields.io/badge/Spring%20Cloud-Microservices-6DB33F?logo=spring&logoColor=white)
-![MCP](https://img.shields.io/badge/Protocol-MCP%20Streamable%20HTTP-7C3AED)
-![Angular](https://img.shields.io/badge/Frontend-Angular-DD0031?logo=angular&logoColor=white)
-![Telegram](https://img.shields.io/badge/Bot-Telegram%20API-26A5E4?logo=telegram&logoColor=white)
+> **Auteur :** **Ilyas SEKHSOUKHI**  
+> **Module :** Architecture JEE et Java avancé — Mundiapolis (`org.mundiapolis`)
 
-> Projet de groupe réalisé dans le cadre du module **Architecture JEE et Java avancé** (`ma.mundiapolis`).  
-> L'objectif est de concevoir et implémenter une plateforme **E-Bank** basée sur une architecture **micro-services Spring Boot / Spring Cloud** enrichie d'une **couche agentique IA** s'appuyant sur un **LLM** et le protocole **MCP (Model Context Protocol)**.
+Ce dépôt contient l'implémentation progressive d'une architecture **Microservices E-Banking** basée sur **Spring Boot** et **Spring Cloud**, évoluant vers l'intégration d'un **Agent AI** avec **Spring AI** et le protocole **MCP (Model Context Protocol)**.
 
 ---
 
-## Équipe du projet
+## 📚 Références du Projet
 
 | Membre | Rôle / Contribution |
 | :--- | :--- |
@@ -23,112 +18,194 @@
 
 ---
 
-## Description des composants
+## 📊 État d'avancement du projet
 
-### Clients
-- **Application Angular** : interface web cliente communiquant avec le backend via des requêtes HTTP transitant par l'API Gateway.
-- **Utilisateur Telegram** : interagit avec l'assistant bancaire intelligent via un bot connecté à l'API Telegram.
+### 🟦 Partie 1 : Architecture Microservices Backend
 
-### API Gateway
-- **API Gateway (Spring Cloud Gateway / Zuul)** : point d'entrée unique des requêtes HTTP provenant de l'application Angular. Elle assure le routage dynamique vers les microservices (`Customer Service`, `Ebank Service`, `Ebank Chatbot Service`) grâce au `Discovery Service`.
+| Tâche | État | Détails |
+| :--- | :---: | :--- |
+| Développer le microservice `customer-service` | ✅ Terminé | Port `8056`, base H2 `customer-db`, CRUD REST (`/customers`, `/customers/{id}`), données initiales via `CommandLineRunner`. |
+| Développer le microservice `ebank-service` | ✅ Terminé | Port `8057`, base H2 `accounts-db` (console H2 activée), REST (`/accounts`, `/accounts/{id}`), génération UUID et date système. |
+| Développer le **Discovery Service** (`discovery-service` / Eureka Server) | ✅ Terminé | Port `8761`, `@EnableEurekaServer`, enregistrement actif des services (`spring.cloud.discovery.enabled=true`). |
+| Développer la `gateway-service` (routage statique & dynamique) | ✅ Terminé | Port `9999`, Spring Cloud Gateway WebFlux avec routage dynamique via `DiscoveryClientRouteDefinitionLocator` (`/{SERVICE-NAME}/**`). |
+| Communication inter-services avec **OpenFeign** | ✅ Terminé | `@EnableFeignClients` et `CustomerRestClient` (`@FeignClient(name = "customer-service")`) dans `ebank-service` pour enrichir `GET /accounts/{id}` et valider le client lors de `save()`. |
+| Fault Tolerance avec Circuit Breaker (**Resilience4J**) | ✅ Terminé | `@CircuitBreaker(name = "customerService", fallbackMethod = "getDefaultCustomer")` retournant un client par défaut (`NoName` / `noEmail`) en cas d'indisponibilité de `customer-service`. |
+| Tester les services Backend avec Swagger-UI / Client REST | ✅ Terminé | Documentation OpenAPI & tests Swagger UI, tests du Discovery Eureka, du routage dynamique via la Gateway (`9999`), d'OpenFeign et du fallback Resilience4J. |
+| Tests complémentaires avec **Postman** | ⏳ À faire | Tests effectués via navigateur et Swagger-UI ; collection Postman à compléter. |
 
-### Microservices métier (Spring Boot)
-- **Customer Service** : gestion des clients. Expose des endpoints REST ainsi que des outils métiers via **MCP Streamable HTTP** pour l'Agent IA.
-- **Ebank Service** : gestion des opérations et comptes bancaires. Communique avec `Customer Service` via **REST / OpenFeign** protégé par un **Circuit Breaker (Resilience4j)**, et expose ses outils métiers via **MCP Streamable HTTP**.
-- **Ebank Chatbot Service** : orchestre les échanges avec **Telegram API** (abonnement, réception des messages et envoi des réponses) ainsi que les requêtes HTTP entrantes depuis la Gateway, et délègue le raisonnement à l'**Agent IA**.
+### 🟪 Partie 2 : Agent AI, Spring AI & MCP
 
-### Couche Agentique / IA
-- **Agent IA** : interprète les demandes des utilisateurs, sollicite le **LLM** et appelle dynamiquement les outils exposés par `Customer Service` et `Ebank Service` via **MCP Streamable HTTP**.
-- **LLM** : modèle de langage utilisé par l'Agent IA pour la compréhension et la génération des réponses.
-
-### Infrastructure transverse
-- **Discovery Service** : enregistrement et découverte des microservices et de la Gateway.
-- **Spring Cloud Config Service** : gestion centralisée de la configuration de la Gateway et de l'ensemble des microservices.
-
----
-
-## Flux et protocoles de communication
-
-| Flux | Protocole / Technologie | Description |
-| :--- | :--- | :--- |
-| Frontend → Gateway → Microservices | HTTP / REST | Routage des requêtes clients vers les services métier |
-| `Customer Service` ↔ `Ebank Service` | REST · OpenFeign · Resilience4j | Communication inter-services avec mécanisme de Circuit Breaker |
-| `Agent IA` → `Customer Service` / `Ebank Service` | MCP Streamable HTTP | Exposition et invocation d'outils métiers par l'agent IA |
-| `Telegram API` ↔ `Ebank Chatbot Service` | HTTP / Webhook / Polling | Abonnement, réception des messages et envoi des réponses |
-| Gateway & Microservices → `Discovery Service` | Service Discovery | Enregistrement et résolution dynamique des instances |
-| Gateway & Microservices ← `Spring Cloud Config Service` | Config Server | Distribution centralisée de la configuration |
+| Tâche | État | Détails |
+| :--- | :---: | :--- |
+| Développer l'Agent AI basé sur **Spring AI** | 🚧 En cours | Module `ebank-bot` initialisé avec Spring AI `2.1.0` (`spring-ai-starter-model-openai`, modèle `gpt-4o`, variable `${OPENAI_API_KEY}`) et client Eureka activé ; logique de l'agent/contrôleur à implémenter. |
+| Exposer les fonctionnalités des micro-services via **MCP** | ⏳ À faire | Non démarré |
+| Tester les micro-services via **MCP Client** | ⏳ À faire | Non démarré |
+| Connecter le chatbot avec les micro-services via **MCP** | ⏳ À faire | Non démarré |
+| Tester le chatbot avec un **client REST** | ⏳ À faire | Non démarré |
+| Tester le chatbot avec un **Client Telegram** | ⏳ À faire | Non démarré |
+| Tester le chatbot avec un **client Discord** | ⏳ À faire | Non démarré |
 
 ---
 
-## Stack technique
+## 🏗️ Architecture actuelle (implémentée)
 
-- **Langage** : Java 17
-- **Backend** : Spring Boot (`4.2.1` dans le projet racine actuel), Spring Cloud (Gateway / Zuul, Discovery Service, Config Service, OpenFeign)
-- **Résilience** : Resilience4j (Circuit Breaker)
-- **IA & Agentique** : Agent IA, LLM, MCP (Streamable HTTP)
-- **Frontend** : Angular
-- **Messagerie** : Telegram API
-- **Build** : Maven (`mvnw` / `mvnw.cmd`)
-
----
-
-## Structure actuelle du dépôt
-
-> Le dépôt est actuellement en phase d'initialisation (`pom.xml` racine Spring Boot). Cette section sera mise à jour au fur et à mesure de l'ajout des différents modules et services.
-
-```text
-e-bank-microservices-agentic-architecture/
-├── docs/
-│   └── architecture.jpg         # Schéma global de l'architecture
-├── src/                         # Squelette Spring Boot initial (ma.mundiapolis)
-├── pom.xml                      # Configuration Maven (Java 17, Spring Boot 4.2.1)
-├── mvnw / mvnw.cmd              # Maven Wrapper
-└── README.md
+```mermaid
+flowchart LR
+    Client["Client / Navigateur / Swagger-UI"] --> GW["gateway-service (:9999)"]
+    GW -->|"/CUSTOMER-SERVICE/**"| CS["customer-service (:8056)"]
+    GW -->|"/EBANK-SERVICE/**"| ES["ebank-service (:8057)"]
+    ES -->|"OpenFeign + Resilience4J"| CS
+    BOT["ebank-bot (:8080 / Spring AI - En cours)"] -.->|"Register"| EUREKA["discovery-service (:8761 / Eureka)"]
+    GW -.->|"Discovery"| EUREKA
+    CS -.->|"Register"| EUREKA
+    ES -.->|"Register"| EUREKA
+    CS --> DB1[("H2: customer-db")]
+    ES --> DB2[("H2: accounts-db")]
 ```
 
 ---
 
-## Prérequis et démarrage
+## 🛠️ Stack Technique
 
-### Prérequis
-- **JDK 17** ou supérieur
-- **Maven 3.9+** (ou utiliser le wrapper `./mvnw` / `mvnw.cmd` inclus)
-- **Node.js & Angular CLI** (pour l'application Angular)
-- Un compte/token **Bot Telegram** (via `@BotFather`) pour `Ebank Chatbot Service`
-- Un accès à un **LLM** (local ou API distante) pour l'Agent IA
-
-### Cloner le dépôt
-
-```bash
-git clone https://github.com/Ilyas-SEKHSOUKHI/e-bank-microservices-agentic-architecture.git
-cd e-bank-microservices-agentic-architecture
-```
-
-### Compiler le projet initial
-
-```bash
-# Linux / macOS
-./mvnw clean test
-
-# Windows (PowerShell / CMD)
-.\mvnw.cmd clean test
-```
-
-### Ordre de démarrage recommandé (architecture cible)
-
-Une fois l'ensemble des modules intégrés :
-1. **Spring Cloud Config Service**
-2. **Discovery Service**
-3. **Customer Service** & **Ebank Service**
-4. **API Gateway**
-5. **Ebank Chatbot Service** (connecté à Telegram API et à l'Agent IA / LLM)
-6. **Application Angular**
+- **Java :** `17`
+- **Spring Boot :** `4.2.0`
+- **Spring Cloud :** `2026.0.0` (Spring Cloud Gateway WebFlux, Netflix Eureka Server & Client, OpenFeign, Config Client)
+- **Intelligence Artificielle :** Spring AI `2.1.0` (`spring-ai-starter-model-openai`, modèle `gpt-4o`)
+- **Tolérance aux pannes :** Resilience4J (`spring-cloud-starter-circuitbreaker-resilience4j`)
+- **Persistance :** Spring Data JPA, H2 Database (en mémoire)
+- **Documentation API :** `springdoc-openapi-starter-webmvc-ui` (`3.2.1`)
+- **Outils :** Lombok, Spring Boot Actuator, Maven Wrapper (`mvnw`)
 
 ---
 
-## Workflow Git
+## 🧩 Structure des modules actuels
 
-- `main` : branche principale stable
-- Branches personnelles / fonctionnalités (ex. `ilyas`, `feat/...`) : développement de chaque composant avant intégration via Pull Request.
+| Service | Port | Base de données | Endpoints / Rôle |
+| :--- | :---: | :--- | :--- |
+| `discovery-service` | `8761` | — | Dashboard Eureka (`/`), registre des microservices |
+| `customer-service` | `8056` | `jdbc:h2:mem:customer-db` | `GET /customers`, `GET /customers/{id}`, `POST /customers` |
+| `ebank-service` | `8057` | `jdbc:h2:mem:accounts-db` | `GET /accounts`, `GET /accounts/{id}`, `POST /accounts` |
+| `gateway-service` | `9999` | — | Routage dynamique via Eureka : `/CUSTOMER-SERVICE/**`, `/EBANK-SERVICE/**` |
+| `ebank-bot` | `8080` *(défaut)* | — | Microservice Agent AI (Spring AI `2.1.0` / OpenAI `gpt-4o`, enregistré sur Eureka — *en cours*) |
+
+---
+
+## ▶️ Lancement des services (État actuel)
+
+Dans des terminaux distincts, lancer d'abord le serveur de découverte puis les autres microservices depuis leurs répertoires respectifs :
+
+1. **Discovery Service (`8761`) :**
+   ```bash
+   cd discovery-service
+   ./mvnw spring-boot:run
+   ```
+2. **Customer Service (`8056`) :**
+   ```bash
+   cd customer-service
+   ./mvnw spring-boot:run
+   ```
+3. **E-Bank Service (`8057`) :**
+   ```bash
+   cd ebank-service
+   ./mvnw spring-boot:run
+   ```
+4. **Gateway Service (`9999`) :**
+   ```bash
+   cd gateway-service
+   ./mvnw spring-boot:run
+   ```
+5. **E-Bank Bot (`8080` par défaut — *en cours de développement*) :**
+   > Nécessite la variable d'environnement `OPENAI_API_KEY`.
+   ```bash
+   cd ebank-bot
+   ./mvnw spring-boot:run
+   ```
+
+> **Accès utiles :**
+> - **Eureka Dashboard (`discovery-service`) :** `http://localhost:8761`
+> - **Swagger UI `customer-service` :** `http://localhost:8056/swagger-ui.html`
+> - **Swagger UI `ebank-service` :** `http://localhost:8057/swagger-ui.html`
+
+---
+
+## 📸 Captures d'écran & Tests réalisés
+
+### 1. Microservice `customer-service` (Port `8056`)
+
+- **Liste des clients (`GET http://localhost:8056/customers`) :**
+
+![Liste des clients - customer-service](Images/1.png)
+
+- **Consultation d'un client par ID (`GET http://localhost:8056/customers/2`) :**
+
+![Client par ID - customer-service](Images/2.png)
+
+- **Tests OpenAPI / Swagger UI (`customer-rest-controller`) :**
+
+![Swagger UI - customer-service](Images/3.png)
+
+---
+
+### 2. Microservice `ebank-service` (Port `8057`)
+
+- **Liste des comptes bancaires (`GET http://localhost:8057/accounts`) :**
+
+![Liste des comptes - ebank-service](Images/4.png)
+
+- **Consultation d'un compte par ID (`GET http://localhost:8057/accounts/{id}`) :**
+
+![Compte par ID - ebank-service](Images/5.png)
+
+- **Tests OpenAPI / Swagger UI (`ebank-rest-controller` - `GET /accounts` & `POST /accounts`) :**
+
+![Swagger UI GET et POST - ebank-service](Images/6.png)
+
+- **Tests OpenAPI / Swagger UI (`ebank-rest-controller` - `POST /accounts` & `GET /accounts/{id}`) :**
+
+![Swagger UI POST et GET by ID - ebank-service](Images/7.png)
+
+---
+
+### 3. API Gateway `gateway-service` (Port `9999`) — Routage statique
+
+- **Routage vers `customer-service` via la Gateway (`GET http://localhost:9999/customers`) :**
+
+![Gateway vers customers](Images/8.png)
+
+- **Routage vers `ebank-service` via la Gateway (`GET http://localhost:9999/accounts`) :**
+
+![Gateway vers accounts](Images/9.png)
+
+---
+
+### 4. Service Discovery `discovery-service` (Eureka Server — Port `8761`) & Routage dynamique
+
+- **Enregistrement des instances sur le dashboard Eureka (`CUSTOMER-SERVICE`, `EBANK-SERVICE`, `GATEWAY-SERVICE`) :**
+
+![Dashboard Eureka - instances enregistrées](Images/10.png)
+
+- **Routage dynamique vers `CUSTOMER-SERVICE` via la Gateway (`GET http://localhost:9999/CUSTOMER-SERVICE/customers`) :**
+
+![Routage dynamique Gateway vers CUSTOMER-SERVICE](Images/11.png)
+
+- **Routage dynamique vers `EBANK-SERVICE` via la Gateway (`GET http://localhost:9999/EBANK-SERVICE/accounts`) :**
+
+![Routage dynamique Gateway vers EBANK-SERVICE](Images/12.png)
+
+---
+
+### 5. Communication inter-services (**OpenFeign**) & Circuit Breaker (**Resilience4J**)
+
+- **Consultation d'un compte par ID avec récupération du client via OpenFeign (`GET http://localhost:9999/EBANK-SERVICE/accounts/{id}`) :**
+
+![OpenFeign - détail compte avec client](Images/13.png)
+
+- **Réponse de secours (`fallbackMethod = "getDefaultCustomer"`) via Resilience4J lorsque `customer-service` est indisponible (`name: "NoName"`, `email: "noEmail"`) :**
+
+![Circuit Breaker Resilience4J - fallback client](Images/14.png)
+
+---
+
+## 👤 Auteur
 
 ---

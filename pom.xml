@@ -5,14 +5,14 @@
     <parent>
         <groupId>org.springframework.boot</groupId>
         <artifactId>spring-boot-starter-parent</artifactId>
-        <version>4.2.1</version>
+        <version>4.2.0</version>
         <relativePath/> <!-- lookup parent from repository -->
     </parent>
-    <groupId>ma.mundiapolis</groupId>
-    <artifactId>ebank-ms-app-gp-project</artifactId>
+    <groupId>org.mundiapolis</groupId>
+    <artifactId>ebank-ms-app</artifactId>
     <version>0.0.1-SNAPSHOT</version>
-    <name>ebank-ms-app-gp-project</name>
-    <description>ebank-ms-app-gp-project</description>
+    <name>ebank-ms-app</name>
+    <description>ebank-ms-app</description>
     <url/>
     <licenses>
         <license/>
