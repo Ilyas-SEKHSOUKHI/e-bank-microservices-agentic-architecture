@@ -9,10 +9,12 @@ Ce dépôt contient l'implémentation progressive d'une architecture **Microserv
 
 ## 📚 Références du Projet
 
-- **Présentation du Projet :** [YouTube - Présentation du Projet](https://www.youtube.com/watch?v=ua5XHtSPI3Y)
-- **Concepts de base des architectures micro-services :** [YouTube - Concepts de base](https://www.youtube.com/watch?v=o2hUBJXkRgo)
-- **Partie 1 du projet :** [YouTube - Partie 1](https://www.youtube.com/watch?v=cdFz3VemT1Q)
-- **Partie 2 du projet :** [YouTube - Partie 2](https://www.youtube.com/watch?v=JHvxSZTWSsY)
+| Membre | Rôle / Contribution |
+| :--- | :--- |
+| **Ilyas SEKHSOUKHI** | À compléter |
+| **Mohamed Benaounia** | À compléter |
+| **Youness Mhanna** | À compléter |
+| **Mehdi Amekyoud** | À compléter |
 
 ---
 
@@ -206,4 +208,4 @@ Dans des terminaux distincts, lancer d'abord le serveur de découverte puis les 
 
 ## 👤 Auteur
 
-**Ilyas SEKHSOUKHI**
+---
