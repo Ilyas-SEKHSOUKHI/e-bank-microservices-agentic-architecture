@@ -2,10 +2,8 @@ package ma.mundiapolis.creditservice.controllers;
 import lombok.AllArgsConstructor;
 import ma.mundiapolis.creditservice.entities.Credit;
 import ma.mundiapolis.creditservice.service.CreditService;
-import org.springframework.web.bind.annotation.GetMapping;
-import org.springframework.web.bind.annotation.PathVariable;
-import org.springframework.web.bind.annotation.RequestBody;
-import org.springframework.web.bind.annotation.RestController;
+import org.springframework.web.bind.annotation.*;
+
 import java.util.List;
 
 @RestController
@@ -24,7 +22,7 @@ public class CreditRestController {
         return creditService.getCreditById(id);
     }
 
-    @GetMapping("/credits")
+    @PostMapping("/credits")
     public Credit save(@RequestBody Credit credit){
         return creditService.saveCredit(credit);
     }
