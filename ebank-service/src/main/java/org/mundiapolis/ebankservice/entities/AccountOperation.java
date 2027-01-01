@@ -1,5 +1,6 @@
 package org.mundiapolis.ebankservice.entities;
 
+import com.fasterxml.jackson.annotation.JsonIgnore;
 import jakarta.persistence.*;
 import lombok.*;
 
@@ -21,4 +22,13 @@ public class AccountOperation {
     @Enumerated(EnumType.STRING)
     private OperationType type;
     private String description;
+
+    /** Identifiant de l'evenement Kafka, stable si l'operation est publiee plusieurs fois. */
+    @JsonIgnore
+    @Column(unique = true, nullable = false, updatable = false)
+    private String eventId;
+
+    /** Vrai une fois l'evenement acquitte par Kafka. */
+    @JsonIgnore
+    private boolean published;
 }
