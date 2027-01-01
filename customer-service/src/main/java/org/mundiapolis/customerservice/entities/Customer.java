@@ -8,7 +8,7 @@ import lombok.*;
 @Getter @Setter @NoArgsConstructor @AllArgsConstructor @Builder
 public class Customer {
     @Id @GeneratedValue
-    private long id;
+    private Long id;
     private String name;
     private String email;
 }
