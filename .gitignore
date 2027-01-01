@@ -31,3 +31,17 @@ build/
 
 ### VS Code ###
 .vscode/
+
+### Local secrets ###
+.env
+**/.env
+*.env.local
+
+### Postman local workspace ###
+.postman/
+postman/
+
+### Angular / Node ###
+node_modules/
+dist/
+.angular/
