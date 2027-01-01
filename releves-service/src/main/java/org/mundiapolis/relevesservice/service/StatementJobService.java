@@ -9,9 +9,11 @@ import org.springframework.batch.core.job.parameters.JobParameters;
 import org.springframework.batch.core.job.parameters.JobParametersBuilder;
 import org.springframework.batch.core.launch.JobOperator;
 import org.springframework.batch.core.step.StepExecution;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Service;
 
 import java.time.YearMonth;
+import java.time.ZoneId;
 import java.time.format.DateTimeParseException;
 
 @Service
@@ -19,17 +21,24 @@ public class StatementJobService {
     private final JobOperator jobOperator;
     private final Job monthlyStatementJob;
     private final MonthlyStatementRepository statementRepository;
+    private final ZoneId zone;
 
     public StatementJobService(JobOperator jobOperator,
                                Job monthlyStatementJob,
-                               MonthlyStatementRepository statementRepository) {
+                               MonthlyStatementRepository statementRepository,
+                               @Value("${ebank.zone:Africa/Casablanca}") ZoneId zone) {
         this.jobOperator = jobOperator;
         this.monthlyStatementJob = monthlyStatementJob;
         this.statementRepository = statementRepository;
+        this.zone = zone;
     }
 
     public BatchGenerationResponse runMonthlyJob(String rawMonth) {
         YearMonth ym = parseMonth(rawMonth);
+        if (!ym.isBefore(YearMonth.now(zone))) {
+            // Un releve existant n'est jamais recalcule : le produire en cours de mois le figerait incomplet
+            throw new IllegalArgumentException("Le mois " + ym + " n'est pas terminé : ses relevés ne peuvent pas encore être générés.");
+        }
         String month = ym.toString();
 
         JobParameters params = new JobParametersBuilder()
@@ -66,7 +75,7 @@ public class StatementJobService {
 
     private YearMonth parseMonth(String rawMonth) {
         if (rawMonth == null || rawMonth.isBlank()) {
-            return YearMonth.now().minusMonths(1);
+            return YearMonth.now(zone).minusMonths(1);
         }
         try {
             return YearMonth.parse(rawMonth.trim());
