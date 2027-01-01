@@ -1,6 +1,6 @@
 import { Component, inject } from '@angular/core';
 import { CommonModule } from '@angular/common';
-import { Router, RouterLink, RouterLinkActive, RouterOutlet } from '@angular/router';
+import { RouterLink, RouterLinkActive, RouterOutlet } from '@angular/router';
 import { AuthService } from './core/auth.service';
 
 @Component({
@@ -48,7 +48,7 @@ import { AuthService } from './core/auth.service';
             }
           </nav>
 
-          <button class="logout-btn" (click)="logout()">Changer de compte / Déconnexion</button>
+          <button class="logout-btn" (click)="logout()">Déconnexion</button>
         </aside>
 
         <main class="content">
@@ -106,10 +106,8 @@ import { AuthService } from './core/auth.service';
 })
 export class AppComponent {
   readonly auth = inject(AuthService);
-  private readonly router = inject(Router);
 
   logout(): void {
     this.auth.logout();
-    this.router.navigate(['/login']);
   }
 }

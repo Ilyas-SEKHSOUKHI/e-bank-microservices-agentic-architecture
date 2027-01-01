@@ -1,39 +1,41 @@
 import { Injectable, signal } from '@angular/core';
+import Keycloak, { KeycloakTokenParsed } from 'keycloak-js';
 import { UserRole, UserSession } from '../models/ebank.models';
 import { environment } from '../../environments/environment';
 
-const STORAGE_KEY = 'ebank_user_session';
-
+/** Connexion OpenID Connect avec Keycloak (code d'autorisation + PKCE). Les jetons restent en mémoire. */
 @Injectable({ providedIn: 'root' })
 export class AuthService {
-  readonly currentUser = signal<UserSession | null>(this.loadInitialSession());
-  readonly keycloakConfig = environment.keycloak;
+  private readonly keycloak = new Keycloak(environment.keycloak);
+  readonly currentUser = signal<UserSession | null>(null);
 
-  readonly demoProfiles: UserSession[] = [
-    { role: 'CLIENT', customerId: 1, name: 'Ilyas', email: 'Ilyas@gmail.com', authMode: 'DEMO' },
-    { role: 'CLIENT', customerId: 2, name: 'Mohamed', email: 'Mohamed@gmail.com', authMode: 'DEMO' },
-    { role: 'CLIENT', customerId: 3, name: 'Amira', email: 'Amira@gmail.com', authMode: 'DEMO' },
-    { role: 'CONSEILLER', name: 'Conseiller E-Bank', email: 'conseiller@ebank.ma', authMode: 'DEMO' }
-  ];
-
-  loginAs(profile: UserSession): void {
-    sessionStorage.setItem(STORAGE_KEY, JSON.stringify(profile));
-    this.currentUser.set(profile);
+  /** Au démarrage : reprend la session Keycloak si elle existe, sinon affiche la page de connexion. */
+  async init(): Promise<void> {
+    try {
+      await this.keycloak.init({ onLoad: 'check-sso', pkceMethod: 'S256', checkLoginIframe: false });
+    } catch (e) {
+      console.error('Keycloak injoignable', e);
+    }
+    this.currentUser.set(this.toSession(this.keycloak.tokenParsed));
   }
 
-  /**
-   * Point d'entrée prêt pour OpenID Connect / Keycloak :
-   * quand environment.keycloak.enabled = true, redirige vers le serveur Keycloak.
-   */
-  loginWithKeycloak(): string {
-    const kc = environment.keycloak;
-    const redirectUri = encodeURIComponent(window.location.origin + '/login');
-    return `${kc.url}/realms/${kc.realm}/protocol/openid-connect/auth?client_id=${kc.clientId}&response_type=code&scope=openid%20profile%20email&redirect_uri=${redirectUri}`;
+  login(): Promise<void> {
+    return this.keycloak.login({ redirectUri: window.location.origin + '/' });
   }
 
-  logout(): void {
-    sessionStorage.removeItem(STORAGE_KEY);
-    this.currentUser.set(null);
+  logout(): Promise<void> {
+    return this.keycloak.logout({ redirectUri: window.location.origin + '/' });
+  }
+
+  /** Jeton d'accès, renouvelé s'il expire dans moins de 30 s. Session terminée : retour à Keycloak. */
+  async token(): Promise<string> {
+    try {
+      await this.keycloak.updateToken(30);
+    } catch (e) {
+      await this.login();
+      throw e;
+    }
+    return this.keycloak.token!;
   }
 
   isAuthenticated(): boolean {
@@ -44,12 +46,12 @@ export class AuthService {
     return this.currentUser()?.role === role;
   }
 
-  private loadInitialSession(): UserSession | null {
-    try {
-      const raw = sessionStorage.getItem(STORAGE_KEY);
-      return raw ? (JSON.parse(raw) as UserSession) : null;
-    } catch {
-      return null;
-    }
+  /** Sert uniquement à l'affichage : les microservices relisent rôle et client dans le jeton vérifié. */
+  private toSession(token: KeycloakTokenParsed | undefined): UserSession | null {
+    const roles: string[] = token?.['roles'] ?? [];
+    const role = (['CONSEILLER', 'CLIENT'] as UserRole[]).find((r) => roles.includes(r));
+    return token && role
+      ? { role, customerId: token['customer_id'], name: token['name'] ?? '', email: this.keycloak.idTokenParsed?.['email'] ?? '' }
+      : null;
   }
 }

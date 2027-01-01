@@ -32,3 +32,13 @@ export const advisorGuard: CanActivateFn = () => {
     ? router.createUrlTree(['/client/accounts'])
     : router.createUrlTree(['/login']);
 };
+
+/** Page de connexion : un utilisateur déjà connecté va directement à son espace. */
+export const loginGuard: CanActivateFn = () => {
+  const auth = inject(AuthService);
+  const router = inject(Router);
+  if (!auth.isAuthenticated()) {
+    return true;
+  }
+  return router.createUrlTree([auth.hasRole('CONSEILLER') ? '/advisor/dashboard' : '/client/accounts']);
+};

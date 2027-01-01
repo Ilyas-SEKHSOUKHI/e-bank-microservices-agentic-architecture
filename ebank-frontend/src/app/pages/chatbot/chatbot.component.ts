@@ -18,14 +18,18 @@ interface ChatMessage {
     <div class="page-header">
       <div>
         <h1>Assistant IA E-Bank (Gemini + MCP)</h1>
-        <p>Connecté via Gateway à <code>EBANK-BOT</code> (12 outils MCP : clients, comptes, opérations, crédits)</p>
+        <p>Connecté via Gateway à <code>EBANK-BOT</code> (outils MCP : {{ auth.hasRole('CONSEILLER') ? 'clients, comptes, opérations' : 'vos comptes et vos opérations' }})</p>
       </div>
     </div>
 
     <div class="card chat-shell">
       <div class="suggestions">
-        <button class="chip" (click)="sendQuick('Donne-moi la liste des clients')">Liste des clients</button>
-        <button class="chip" (click)="sendQuick('Donne-moi les comptes bancaires du client 1 sous forme de tableau')">Comptes du client 1</button>
+        @if (auth.hasRole('CONSEILLER')) {
+          <button class="chip" (click)="sendQuick('Donne-moi la liste des clients')">Liste des clients</button>
+          <button class="chip" (click)="sendQuick('Donne-moi les comptes bancaires du client 1 sous forme de tableau')">Comptes du client 1</button>
+        } @else {
+          <button class="chip" (click)="sendQuick('Quels sont mes comptes ?')">Mes comptes</button>
+        }
         <button class="chip" (click)="sendQuick('Quelle est la recette du couscous ?')">Test hors-sujet</button>
       </div>
 
@@ -81,7 +85,7 @@ interface ChatMessage {
 })
 export class ChatbotComponent {
   private readonly api = inject(EbankApiService);
-  private readonly auth = inject(AuthService);
+  readonly auth = inject(AuthService);
 
   query = '';
   loading = false;
@@ -105,8 +109,7 @@ export class ChatbotComponent {
     this.query = '';
     this.loading = true;
 
-    const convId = 'web-' + (this.auth.currentUser()?.email || 'guest');
-    this.api.chatWithBot(q, convId).subscribe({
+    this.api.chatWithBot(q, 'angular').subscribe({
       next: (reply) => {
         this.loading = false;
         this.messages.push({ sender: 'bot', text: reply, time: new Date() });

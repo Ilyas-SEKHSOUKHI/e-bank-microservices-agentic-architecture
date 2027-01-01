@@ -5,8 +5,6 @@ export interface UserSession {
   customerId?: number;
   name: string;
   email: string;
-  authMode: 'DEMO' | 'KEYCLOAK_OIDC';
-  accessToken?: string;
 }
 
 export interface Customer {
@@ -76,6 +74,15 @@ export interface TelegramLinkGenerated {
   linkCode: string;
   expiresAt: string;
   linked: boolean;
+}
+
+/** Statistiques Kafka Streams d'un compte sur une période (analytics-service). */
+export interface AccountStats {
+  period: string;
+  accountId: string;
+  count: number;
+  debits: number;
+  credits: number;
 }
 
 export interface StatementOperationLine {

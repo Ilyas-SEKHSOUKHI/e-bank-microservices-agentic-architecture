@@ -4,6 +4,7 @@ import { Observable } from 'rxjs';
 import { environment } from '../../environments/environment';
 import {
   AccountOperation,
+  AccountStats,
   BankAccount,
   BatchGenerationResponse,
   CreditRequest,
@@ -50,11 +51,6 @@ export class EbankApiService {
 
   recordOperation(accountId: string, payload: { type: 'DEBIT' | 'CREDIT'; amount: number; description: string }): Observable<AccountOperation> {
     return this.http.post<AccountOperation>(`${this.gw}/EBANK-SERVICE/accounts/${accountId}/operations`, payload);
-  }
-
-  getOperationsByMonth(month: string): Observable<AccountOperation[]> {
-    const params = new HttpParams().set('month', month);
-    return this.http.get<AccountOperation[]>(`${this.gw}/EBANK-SERVICE/operations`, { params });
   }
 
   // --- CREDIT-SERVICE ---
@@ -141,8 +137,9 @@ export class EbankApiService {
     });
   }
 
-  // --- ANALYTICS SERVICE (KAFKA STREAMS, OPTIONAL) ---
-  getKafkaAnalytics(): Observable<unknown> {
-    return this.http.get(`${this.gw}/DATA-ANALYTICS-SERVICE/analytics`);
+  // --- ANALYTICS-SERVICE (KAFKA STREAMS) ---
+  getOperationStats(month: string): Observable<AccountStats[]> {
+    const params = new HttpParams().set('period', 'MOIS').set('from', month).set('to', month);
+    return this.http.get<AccountStats[]>(`${this.gw}/ANALYTICS-SERVICE/stats`, { params });
   }
 }

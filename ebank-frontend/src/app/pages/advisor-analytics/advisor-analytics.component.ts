@@ -2,7 +2,7 @@ import { Component, OnDestroy, OnInit, inject } from '@angular/core';
 import { CommonModule } from '@angular/common';
 import { FormsModule } from '@angular/forms';
 import { EbankApiService } from '../../core/ebank-api.service';
-import { AccountOperation } from '../../models/ebank.models';
+import { AccountStats } from '../../models/ebank.models';
 
 interface AccountAggregate {
   accountId: string;
@@ -10,6 +10,8 @@ interface AccountAggregate {
   totalCredits: number;
   totalDebits: number;
 }
+
+const SOURCE = 'Kafka Streams (ANALYTICS-SERVICE)';
 
 @Component({
   selector: 'app-advisor-analytics',
@@ -19,7 +21,7 @@ interface AccountAggregate {
     <div class="page-header">
       <div>
         <h1>Analytics Opérations en Temps Réel</h1>
-        <p>Actualisation automatique toutes les 5 secondes (prêt pour Kafka Streams / <code>DATA-ANALYTICS-SERVICE</code>)</p>
+        <p>Actualisation automatique toutes les 5 secondes (Apache Kafka → Kafka Streams → <code>ANALYTICS-SERVICE</code>)</p>
       </div>
       <div style="display:flex; gap:10px; align-items:center;">
         <span class="live-badge" [class.live-paused]="!autoRefresh">
@@ -109,7 +111,7 @@ export class AdvisorAnalyticsComponent implements OnInit, OnDestroy {
   selectedMonth = this.currentMonth();
   autoRefresh = true;
   lastUpdated = new Date();
-  sourceLabel = 'Flux temps réel (EBANK-SERVICE — prêt pour bascule automatique Kafka Streams)';
+  sourceLabel = SOURCE;
   totalOps = 0;
   totalCredits = 0;
   totalDebits = 0;
@@ -132,39 +134,23 @@ export class AdvisorAnalyticsComponent implements OnInit, OnDestroy {
   }
 
   refresh(): void {
-    this.api.getOperationsByMonth(this.selectedMonth).subscribe({
-      next: (ops: AccountOperation[]) => {
+    const month = this.selectedMonth;
+    if (!month) return;
+    this.api.getOperationStats(month).subscribe({
+      next: (stats: AccountStats[]) => {
+        if (month !== this.selectedMonth) return; // réponse tardive d'un mois précédemment choisi
         this.lastUpdated = new Date();
-        this.totalOps = ops.length;
-        let cred = 0;
-        let deb = 0;
-        const byAccount = new Map<string, AccountAggregate>();
-
-        for (const op of ops) {
-          const entry = byAccount.get(op.accountId) ?? {
-            accountId: op.accountId,
-            count: 0,
-            totalCredits: 0,
-            totalDebits: 0
-          };
-          entry.count++;
-          if (op.type === 'CREDIT') {
-            cred += op.amount;
-            entry.totalCredits += op.amount;
-          } else {
-            deb += op.amount;
-            entry.totalDebits += op.amount;
-          }
-          byAccount.set(op.accountId, entry);
-        }
-
-        this.totalCredits = cred;
-        this.totalDebits = deb;
-        this.aggregates = Array.from(byAccount.values());
-        this.maxVolume = this.aggregates.reduce((m, a) => Math.max(m, a.totalCredits + a.totalDebits), 0);
+        this.sourceLabel = SOURCE;
+        this.aggregates = stats.map((s) => ({
+          accountId: s.accountId, count: s.count, totalCredits: s.credits, totalDebits: s.debits
+        }));
+        this.totalOps = stats.reduce((t, s) => t + s.count, 0);
+        this.totalCredits = stats.reduce((t, s) => t + s.credits, 0);
+        this.totalDebits = stats.reduce((t, s) => t + s.debits, 0);
+        this.maxVolume = stats.reduce((m, s) => Math.max(m, s.credits + s.debits), 0);
       },
       error: () => {
-        this.sourceLabel = 'En attente de connexion à la Gateway (9999)...';
+        this.sourceLabel = 'Service indisponible, nouvel essai dans 5 secondes...';
       }
     });
   }

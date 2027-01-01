@@ -48,7 +48,7 @@ import { BatchGenerationResponse, MonthlyStatement } from '../../models/ebank.mo
               </tr>
             </thead>
             <tbody>
-              @for (r of runHistory; track r.jobExecutionId) {
+              @for (r of runHistory; track $index) {
                 <tr>
                   <td class="mono">#{{ r.jobExecutionId }}</td>
                   <td><strong>{{ r.month }}</strong></td>
@@ -162,6 +162,7 @@ export class AdvisorStatementsComponent implements OnInit {
 
   private computePreviousMonth(): string {
     const d = new Date();
+    d.setDate(1); // sinon le 31 mars moins un mois donnerait encore mars
     d.setMonth(d.getMonth() - 1);
     const y = d.getFullYear();
     const m = String(d.getMonth() + 1).padStart(2, '0');

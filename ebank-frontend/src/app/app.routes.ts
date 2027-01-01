@@ -1,5 +1,5 @@
 import { Routes } from '@angular/router';
-import { advisorGuard, authGuard, clientGuard } from './core/role.guards';
+import { advisorGuard, authGuard, clientGuard, loginGuard } from './core/role.guards';
 import { LoginComponent } from './pages/login/login.component';
 import { ClientAccountsComponent } from './pages/client-accounts/client-accounts.component';
 import { ClientCreditsComponent } from './pages/client-credits/client-credits.component';
@@ -13,7 +13,7 @@ import { AdvisorAnalyticsComponent } from './pages/advisor-analytics/advisor-ana
 import { ChatbotComponent } from './pages/chatbot/chatbot.component';
 
 export const routes: Routes = [
-  { path: 'login', component: LoginComponent },
+  { path: 'login', component: LoginComponent, canActivate: [loginGuard] },
   { path: 'client/accounts', component: ClientAccountsComponent, canActivate: [clientGuard] },
   { path: 'client/credits', component: ClientCreditsComponent, canActivate: [clientGuard] },
   { path: 'client/telegram', component: ClientTelegramComponent, canActivate: [clientGuard] },
