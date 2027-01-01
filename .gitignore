@@ -45,3 +45,7 @@ postman/
 node_modules/
 dist/
 .angular/
+
+### Lancement local ###
+/logs/
+data/
