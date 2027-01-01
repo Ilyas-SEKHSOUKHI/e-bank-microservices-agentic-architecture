@@ -1,7 +1,11 @@
 package org.mundiapolis.ebankbot.agents;
 
 import org.mundiapolis.ebankbot.telegram.GuardedCreditToolCallback;
+import org.mundiapolis.ebankbot.telegram.LinkedCustomers;
+import org.mundiapolis.ebankbot.telegram.ReconnectingToolCallback;
 import org.mundiapolis.ebankbot.telegram.TelegramConfirmationService;
+import org.mundiapolis.ebankbot.telegram.TelegramConfirmationService.CreditDraft;
+import org.mundiapolis.ebankbot.telegram.ClientScopedToolCallback;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.ai.chat.client.ChatClient;
@@ -14,7 +18,8 @@ import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.stereotype.Service;
 import tools.jackson.databind.ObjectMapper;
 
-import java.util.Arrays;
+import java.util.LinkedHashMap;
+import java.util.Map;
 
 @Service
 public class EbankAIAgent {
@@ -33,44 +38,63 @@ public class EbankAIAgent {
                Si le compte Telegram n'est pas lié, invite le client à se connecter sur Angular pour générer un code
                puis à envoyer /link <CODE>.
             3. Dépôt d'une demande de crédit sur Telegram :
-               - Recueille impérativement le montant et la durée en mois (et optionnellement le type de crédit,
+               - Recueille le montant et la durée en mois (et optionnellement le type de crédit,
                  par défaut CREDIT_CONSOMMATION).
-               - Affiche TOUJOURS un récapitulatif structuré (Montant, Durée, Type) et demande explicitement au client
-                 de répondre CONFIRMER (ou OUI) pour valider, ou ANNULER (ou NON) pour abandonner.
-               - N'appelle JAMAIS submitTelegramCreditRequest avant que le client ait répondu positivement au récapitulatif.
-               - Une fois la demande enregistrée, renvoie clairement la référence (CRD-...) et le statut EN_ATTENTE.
+               - Dès que tu les connais, appelle submitTelegramCreditRequest sans demander toi-même de confirmation.
+                 Cet appel n'enregistre rien : l'application affiche le récapitulatif et attend la réponse du client.
+               - N'affirme JAMAIS qu'une demande est enregistrée : l'application communique elle-même la référence.
             4. Suivi des demandes de crédit (extension) :
                - Quand le client demande l'état ou la liste de ses demandes de crédit, utilise getMyCreditRequests
                  ou getMyCreditRequestByReference et affiche référence, montant, durée, canal, statut et motif éventuel.
             """;
 
     private final ChatClient chatClient;
+    private final Map<String, ToolCallback> tools = new LinkedHashMap<>();
+    private final ObjectMapper objectMapper;
 
     public EbankAIAgent(ChatClient.Builder chatClientBuilder,
                         ChatMemory chatMemory,
                         ObjectProvider<ToolCallbackProvider> mcpToolsProvider,
                         TelegramConfirmationService confirmationService,
+                        LinkedCustomers linkedCustomers,
                         ObjectMapper objectMapper) {
+        this.objectMapper = objectMapper;
         ChatClient.Builder builder = chatClientBuilder
                 .defaultSystem(SYSTEM_PROMPT)
                 .defaultAdvisors(MessageChatMemoryAdvisor.builder(chatMemory).build());
 
         ToolCallbackProvider toolProvider = mcpToolsProvider.getIfAvailable();
         if (toolProvider != null) {
-            ToolCallback[] rawCallbacks = toolProvider.getToolCallbacks();
-            ToolCallback[] guardedCallbacks = Arrays.stream(rawCallbacks)
-                    .map(cb -> {
-                        log.info("MCP Tool loaded: {} - {}", cb.getToolDefinition().name(), cb.getToolDefinition().description());
-                        if (GuardedCreditToolCallback.requiresGuard(cb)) {
-                            return new GuardedCreditToolCallback(cb, confirmationService, objectMapper);
-                        }
-                        return cb;
-                    })
-                    .toArray(ToolCallback[]::new);
-            builder.defaultToolCallbacks(guardedCallbacks);
+            for (ToolCallback raw : toolProvider.getToolCallbacks()) {
+                ToolCallback callback = new ReconnectingToolCallback(raw);
+                log.info("MCP Tool loaded: {} - {}", raw.getToolDefinition().name(), raw.getToolDefinition().description());
+                tools.put(raw.getToolDefinition().name(), GuardedCreditToolCallback.requiresGuard(callback)
+                        ? new GuardedCreditToolCallback(callback, confirmationService, objectMapper)
+                        : new ClientScopedToolCallback(callback, linkedCustomers::find, this::accountsOf, objectMapper));
+            }
+            builder.defaultToolCallbacks(tools.values().toArray(ToolCallback[]::new));
         }
 
         this.chatClient = builder.build();
+    }
+
+    /**
+     * Depose la demande que le client vient de confirmer, sans passer par le LLM : le montant et la duree
+     * sont ceux du recapitulatif affiche.
+     */
+    public String submitConfirmedCredit(CreditDraft draft) {
+        return callTool("submitTelegramCreditRequest", Map.of("amount", draft.amount(), "durationMonths", draft.durationMonths(),
+                "creditType", draft.type(), "requestId", draft.id()));
+    }
+
+    private String accountsOf(long customerId) {
+        return callTool("getAccountsByCustomerId", Map.of("customerId", customerId));
+    }
+
+    private String callTool(String name, Map<String, Object> arguments) {
+        return tools.entrySet().stream().filter(t -> t.getKey().endsWith(name)).findFirst()
+                .orElseThrow(() -> new IllegalStateException("Outil MCP indisponible : " + name))
+                .getValue().call(objectMapper.writeValueAsString(arguments));
     }
 
     public String chat(String query, String conversationId) {

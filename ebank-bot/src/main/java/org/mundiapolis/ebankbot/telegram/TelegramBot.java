@@ -3,6 +3,7 @@ package org.mundiapolis.ebankbot.telegram;
 import jakarta.annotation.PostConstruct;
 import jakarta.annotation.PreDestroy;
 import org.mundiapolis.ebankbot.agents.EbankAIAgent;
+import org.mundiapolis.ebankbot.telegram.TelegramConfirmationService.CreditDraft;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.ai.chat.messages.UserMessage;
@@ -15,7 +16,9 @@ import org.springframework.util.MimeTypeUtils;
 import org.springframework.util.StringUtils;
 import org.telegram.telegrambots.client.okhttp.OkHttpTelegramClient;
 import org.telegram.telegrambots.longpolling.TelegramBotsLongPollingApplication;
+import org.telegram.telegrambots.longpolling.util.DefaultGetUpdatesGenerator;
 import org.telegram.telegrambots.longpolling.util.DefaultLongPollingUpdateConsumer;
+import org.telegram.telegrambots.meta.TelegramUrl;
 import org.telegram.telegrambots.meta.api.methods.ActionType;
 import org.telegram.telegrambots.meta.api.methods.GetFile;
 import org.telegram.telegrambots.meta.api.methods.send.SendChatAction;
@@ -28,28 +31,39 @@ import org.telegram.telegrambots.meta.exceptions.TelegramApiException;
 import org.telegram.telegrambots.meta.generics.TelegramClient;
 
 import java.io.InputStream;
+import java.math.BigDecimal;
+import java.net.URI;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.List;
 import java.util.Locale;
+import java.util.Optional;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
 
 @Component
 public class TelegramBot extends DefaultLongPollingUpdateConsumer {
     private static final Logger log = LoggerFactory.getLogger(TelegramBot.class);
     private static final int TELEGRAM_MAX_LENGTH = 4000;
+    private static final Pattern REFERENCE = Pattern.compile("CRD-\\d{4}-[A-Z0-9]+");
+    private static final Pattern TOOL_ERROR_TEXT = Pattern.compile("text=(.*?)(?:, meta=|]|$)", Pattern.DOTALL);
 
     private final EbankAIAgent ebankAiAgent;
     private final TelegramConfirmationService confirmationService;
     private final String telegramBotToken;
+    private final TelegramUrl telegramUrl;
     private TelegramBotsLongPollingApplication botsApplication;
     private TelegramClient telegramClient;
 
     public TelegramBot(EbankAIAgent ebankAiAgent,
                        TelegramConfirmationService confirmationService,
-                       @Value("${telegram.bot.token:}") String telegramBotToken) {
+                       @Value("${telegram.bot.token:}") String telegramBotToken,
+                       @Value("${telegram.api.url:https://api.telegram.org}") URI apiUrl) {
         this.ebankAiAgent = ebankAiAgent;
         this.confirmationService = confirmationService;
         this.telegramBotToken = telegramBotToken;
+        int port = apiUrl.getPort() != -1 ? apiUrl.getPort() : "http".equals(apiUrl.getScheme()) ? 80 : 443;
+        this.telegramUrl = new TelegramUrl(apiUrl.getScheme(), apiUrl.getHost(), port, false);
     }
 
     @PostConstruct
@@ -59,9 +73,9 @@ public class TelegramBot extends DefaultLongPollingUpdateConsumer {
             return;
         }
         try {
-            this.telegramClient = new OkHttpTelegramClient(telegramBotToken);
+            this.telegramClient = new OkHttpTelegramClient(telegramBotToken, telegramUrl);
             this.botsApplication = new TelegramBotsLongPollingApplication();
-            this.botsApplication.registerBot(telegramBotToken, this);
+            this.botsApplication.registerBot(telegramBotToken, () -> telegramUrl, new DefaultGetUpdatesGenerator(), this);
             log.info("Telegram bot registered and listening for messages.");
         } catch (Exception e) {
             log.error("Failed to start Telegram bot: {}", e.getMessage(), e);
@@ -86,6 +100,9 @@ public class TelegramBot extends DefaultLongPollingUpdateConsumer {
             return;
         }
         Message message = update.getMessage();
+        if (!message.getChat().isUserChat()) {
+            return; // dans un groupe, tous les membres partageraient l'identite associee
+        }
         Long chatId = message.getChatId();
         String chatIdStr = String.valueOf(chatId);
         String username = message.getFrom() != null && StringUtils.hasText(message.getFrom().getUserName())
@@ -117,7 +134,12 @@ public class TelegramBot extends DefaultLongPollingUpdateConsumer {
             return;
         }
 
-        boolean confirmationGranted = confirmationService.evaluateTurnConfirmation(chatIdStr, rawText);
+        Optional<CreditDraft> confirmed = confirmationService.takeConfirmedDraft(chatIdStr, rawText);
+        if (confirmed.isPresent()) {
+            submitConfirmed(chatId, username, confirmed.get());
+            return;
+        }
+        confirmationService.evaluateTurnConfirmation(chatIdStr, rawText); // changement de sujet : brouillon abandonne
         String normalizedText = rewriteShortcutCommands(rawText);
 
         try {
@@ -127,19 +149,18 @@ public class TelegramBot extends DefaultLongPollingUpdateConsumer {
                 return;
             }
 
-            TelegramTurnContext.set(chatIdStr, username, confirmationGranted);
+            // Jamais de confirmation accordee ici : le LLM prepare une demande, seul submitConfirmed la depose
+            TelegramTurnContext.set(chatIdStr, username, false);
             String response;
-            boolean submitted;
             try {
                 response = ebankAiAgent.chat(prompt, "tg-" + chatIdStr);
-                TelegramTurnContext.TurnState state = TelegramTurnContext.get();
-                submitted = state != null && state.creditSubmitted().get();
             } finally {
                 TelegramTurnContext.clear();
             }
 
-            if (!submitted && responseAsksForCreditConfirmation(response)) {
-                confirmationService.markAwaitingConfirmation(chatIdStr);
+            Optional<CreditDraft> draft = confirmationService.pendingDraft(chatIdStr);
+            if (draft.isPresent()) {
+                response = recap(draft.get()); // les valeurs affichees sont exactement celles qui seront deposees
             }
 
             for (String chunk : splitMessage(response)) {
@@ -169,17 +190,52 @@ public class TelegramBot extends DefaultLongPollingUpdateConsumer {
         return trimmed;
     }
 
-    static boolean responseAsksForCreditConfirmation(String response) {
-        if (!StringUtils.hasText(response)) {
-            return false;
+    private void submitConfirmed(Long chatId, String username, CreditDraft draft) {
+        String chatIdStr = String.valueOf(chatId);
+        TelegramTurnContext.set(chatIdStr, username, true);
+        try {
+            Matcher reference = REFERENCE.matcher(ebankAiAgent.submitConfirmedCredit(draft));
+            if (!reference.find()) {
+                throw new IllegalStateException("Réponse de credit-service sans référence");
+            }
+            sendTextMessage(chatId, "Votre demande est enregistrée sous la référence " + reference.group()
+                    + ".\nStatut : en attente. Suivez-la avec /mescredits ou dans votre espace E-Bank.");
+        } catch (RuntimeException e) {
+            String refusal = refusalMessage(e);
+            if (refusal != null) {
+                sendTextMessage(chatId, refusal);
+                return;
+            }
+            log.error("Credit submission failed: {}", e.getMessage(), e);
+            // Meme identifiant au prochain essai : si la demande avait ete creee, elle ne le sera pas deux fois
+            confirmationService.awaitConfirmation(chatIdStr, draft);
+            sendTextMessage(chatId, "Le service de crédit est momentanément indisponible et n'a pas confirmé votre demande. "
+                    + "Répondez CONFIRMER dans quelques instants pour réessayer, aucun doublon ne sera créé.");
+        } finally {
+            TelegramTurnContext.clear();
         }
-        String lower = response.toLowerCase(Locale.ROOT);
-        boolean mentionsConfirmation = lower.contains("confirmer") || lower.contains("confirmation");
-        boolean mentionsRecapOrCredit = lower.contains("récapitulatif")
-                || lower.contains("recapitulatif")
-                || lower.contains("demande de crédit")
-                || lower.contains("demande de credit");
-        return mentionsConfirmation && mentionsRecapOrCredit;
+    }
+
+    /** Message metier renvoye par l'outil MCP, ou null si le service n'a pas repondu. */
+    static String refusalMessage(Throwable error) {
+        for (Throwable e = error; e != null; e = e.getCause()) {
+            if (e.getMessage() != null && e.getMessage().contains("Error calling tool")) {
+                Matcher text = TOOL_ERROR_TEXT.matcher(e.getMessage());
+                return text.find() ? text.group(1).lines().findFirst().orElse("").trim() : "Votre demande a été refusée.";
+            }
+        }
+        return null;
+    }
+
+    static String recap(CreditDraft draft) {
+        return """
+                Récapitulatif de votre demande de crédit :
+                • Montant : %s MAD
+                • Durée : %d mois
+                • Type : %s
+                Répondez CONFIRMER (ou OUI) pour la déposer, ANNULER (ou NON) pour abandonner. Rien n'est enregistré avant votre confirmation."""
+                .formatted(BigDecimal.valueOf(draft.amount()).stripTrailingZeros().toPlainString(), draft.durationMonths(),
+                        draft.type().isBlank() ? "CREDIT_CONSOMMATION" : draft.type());
     }
 
     private Prompt buildPrompt(Message message, String textOverride) throws Exception {

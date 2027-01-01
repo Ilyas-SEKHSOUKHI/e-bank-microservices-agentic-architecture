@@ -6,6 +6,7 @@ import java.time.Duration;
 import java.time.Instant;
 import java.util.Locale;
 import java.util.Map;
+import java.util.Optional;
 import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
 
@@ -28,7 +29,32 @@ public class TelegramConfirmationService {
             "cancel", "no", "/cancel"
     );
 
+    /** Demande recapitulee au client. L'id sert de cle d'idempotence au depot. */
+    public record CreditDraft(String id, double amount, int durationMonths, String type) {
+    }
+
     private final Map<String, Instant> awaitingConfirmation = new ConcurrentHashMap<>();
+    private final Map<String, CreditDraft> drafts = new ConcurrentHashMap<>();
+
+    /** Memorise ce que le client va confirmer : le depot utilisera exactement ces valeurs. */
+    public synchronized void awaitConfirmation(String chatId, CreditDraft draft) {
+        drafts.put(chatId, draft);
+        markAwaitingConfirmation(chatId);
+    }
+
+    public Optional<CreditDraft> pendingDraft(String chatId) {
+        return isAwaitingConfirmation(chatId) ? Optional.ofNullable(drafts.get(chatId)) : Optional.empty();
+    }
+
+    /** Retire le brouillon confirme, pour que deux "OUI" rapproches ne le deposent pas deux fois. */
+    public synchronized Optional<CreditDraft> takeConfirmedDraft(String chatId, String userMessage) {
+        if (!isExplicitConfirmation(userMessage)) {
+            return Optional.empty();
+        }
+        Optional<CreditDraft> draft = pendingDraft(chatId);
+        draft.ifPresent(d -> clear(chatId));
+        return draft;
+    }
 
     public void markAwaitingConfirmation(String chatId) {
         if (chatId != null && !chatId.isBlank()) {
@@ -54,6 +80,7 @@ public class TelegramConfirmationService {
     public void clear(String chatId) {
         if (chatId != null) {
             awaitingConfirmation.remove(chatId);
+            drafts.remove(chatId);
         }
     }
 
