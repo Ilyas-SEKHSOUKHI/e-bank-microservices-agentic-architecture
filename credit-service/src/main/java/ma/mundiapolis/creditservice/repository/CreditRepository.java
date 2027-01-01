@@ -16,6 +16,8 @@ public interface CreditRepository extends JpaRepository<Credit, Long> {
 
     Optional<Credit> findByReferenceIgnoreCase(String reference);
 
+    Optional<Credit> findByIdempotencyKey(String idempotencyKey);
+
     List<Credit> findByCreatedAtGreaterThanEqualAndCreatedAtLessThanOrderByCreatedAtDesc(
             LocalDateTime startInclusive, LocalDateTime endExclusive);
 }

@@ -16,6 +16,7 @@ import java.time.Year;
 import java.util.List;
 import java.util.Locale;
 import java.util.NoSuchElementException;
+import java.util.Optional;
 import java.util.UUID;
 
 @Service
@@ -44,6 +45,23 @@ public class CreditService {
                                       Integer duration,
                                       String type,
                                       CreditChannel channel) {
+        return submitCreditRequest(customerId, amount, duration, type, channel, null);
+    }
+
+    /** Avec une cle d'idempotence, une confirmation rejouee renvoie la demande deja creee. */
+    @Transactional
+    public Credit submitCreditRequest(Long customerId,
+                                      double amount,
+                                      Integer duration,
+                                      String type,
+                                      CreditChannel channel,
+                                      String idempotencyKey) {
+        if (idempotencyKey != null) {
+            Optional<Credit> existing = creditRepository.findByIdempotencyKey(idempotencyKey);
+            if (existing.isPresent()) {
+                return existing.get();
+            }
+        }
         if (customerId == null || customerId <= 0) {
             throw new IllegalArgumentException("Identifiant client invalide.");
         }
@@ -66,6 +84,7 @@ public class CreditService {
                 .status(CreditStatus.EN_ATTENTE.name())
                 .channel(effectiveChannel)
                 .createdAt(LocalDateTime.now())
+                .idempotencyKey(idempotencyKey)
                 .build();
 
         return creditRepository.save(entity);

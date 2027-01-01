@@ -9,6 +9,7 @@ import ma.mundiapolis.creditservice.exception.ForbiddenAccessException;
 import ma.mundiapolis.creditservice.service.CreditService;
 import org.springframework.format.annotation.DateTimeFormat;
 import org.springframework.http.HttpStatus;
+import org.springframework.orm.ObjectOptimisticLockingFailureException;
 import org.springframework.web.bind.annotation.*;
 
 import java.time.LocalDate;
@@ -86,13 +87,12 @@ public class CreditRestController {
             }
             effectiveCustomerId = callerCustomerId;
         }
-        CreditChannel channel = credit.getChannel() != null ? credit.getChannel() : CreditChannel.ANGULAR;
         return creditService.submitCreditRequest(
                 effectiveCustomerId,
                 credit.getAmount(),
                 credit.getDuration(),
                 credit.getType(),
-                channel
+                CreditChannel.ANGULAR // le canal TELEGRAM passe uniquement par l'outil MCP
         );
     }
 
@@ -142,6 +142,12 @@ public class CreditRestController {
     @ResponseStatus(HttpStatus.NOT_FOUND)
     public Map<String, String> handleNotFound(NoSuchElementException e) {
         return Map.of("error", e.getMessage());
+    }
+
+    @ExceptionHandler(ObjectOptimisticLockingFailureException.class)
+    @ResponseStatus(HttpStatus.CONFLICT)
+    public Map<String, String> handleConcurrentDecision() {
+        return Map.of("error", "Cette demande vient d'être traitée par un autre conseiller.");
     }
 
     @ExceptionHandler(IllegalStateException.class)
