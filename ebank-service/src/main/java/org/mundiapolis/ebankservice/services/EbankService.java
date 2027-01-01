@@ -10,11 +10,16 @@ import org.mundiapolis.ebankservice.repository.AccountOperationRepository;
 import org.mundiapolis.ebankservice.repository.BankAccountRepository;
 import org.springframework.ai.mcp.annotation.McpTool;
 import org.springframework.ai.mcp.annotation.McpToolParam;
+import org.mundiapolis.ebankservice.events.OperationSaved;
+import org.springframework.context.ApplicationEventPublisher;
+import org.springframework.security.core.Authentication;
+import org.springframework.security.oauth2.jwt.Jwt;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.time.LocalDateTime;
 import java.time.YearMonth;
+import java.time.ZoneId;
 import java.time.format.DateTimeParseException;
 import java.util.*;
 import java.util.stream.Collectors;
@@ -24,13 +29,19 @@ public class EbankService {
     private final BankAccountRepository accountRepository;
     private final AccountOperationRepository operationRepository;
     private final CustomerRestClient customerRestClient;
+    private final ApplicationEventPublisher events;
+    private final ZoneId zone;
 
     public EbankService(BankAccountRepository accountRepository,
                         AccountOperationRepository operationRepository,
-                        CustomerRestClient customerRestClient) {
+                        CustomerRestClient customerRestClient,
+                        ApplicationEventPublisher events,
+                        ZoneId zone) {
         this.accountRepository = accountRepository;
         this.operationRepository = operationRepository;
         this.customerRestClient = customerRestClient;
+        this.events = events;
+        this.zone = zone;
     }
 
     @McpTool(description = "Get all bank accounts")
@@ -105,13 +116,24 @@ public class EbankService {
                                             double amount,
                                             String description,
                                             LocalDateTime operationDate) {
+        return recordOperation(accountId, type, amount, description, operationDate, UUID.randomUUID().toString());
+    }
+
+    /** L'eventId n'est fourni que par le jeu de donnees de demonstration. */
+    @Transactional
+    public AccountOperation recordOperation(String accountId,
+                                            OperationType type,
+                                            double amount,
+                                            String description,
+                                            LocalDateTime operationDate,
+                                            String eventId) {
         if (type == null) {
             throw new IllegalArgumentException("Operation type is required (DEBIT or CREDIT)");
         }
         if (amount <= 0) {
             throw new IllegalArgumentException("Operation amount must be strictly positive");
         }
-        BankAccount account = accountRepository.findById(accountId)
+        BankAccount account = accountRepository.findByIdForUpdate(accountId)
                 .orElseThrow(() -> new NoSuchElementException("Account not found: " + accountId));
 
         double cleanAmount = round2(amount);
@@ -132,11 +154,13 @@ public class EbankService {
                 .description(description != null && !description.isBlank()
                         ? description.trim()
                         : (type == OperationType.CREDIT ? "Versement" : "Retrait"))
-                .operationDate(operationDate != null ? operationDate : LocalDateTime.now())
+                .operationDate(operationDate != null ? operationDate : LocalDateTime.now(zone))
+                .eventId(eventId)
                 .build();
 
-        // Hook prêt pour la publication d'un événement d'opération vers Apache Kafka
-        return operationRepository.save(operation);
+        AccountOperation saved = operationRepository.save(operation);
+        events.publishEvent(new OperationSaved()); // publication Kafka apres le commit, voir OperationPublisher
+        return saved;
     }
 
     public List<AccountMonthlyActivity> getMonthlyActivities(String yearMonth) {
@@ -182,7 +206,7 @@ public class EbankService {
 
     private YearMonth parseYearMonth(String yearMonth) {
         if (yearMonth == null || yearMonth.isBlank()) {
-            return YearMonth.now();
+            return YearMonth.now(zone);
         }
         try {
             return YearMonth.parse(yearMonth.trim());
@@ -193,5 +217,13 @@ public class EbankService {
 
     private double round2(double value) {
         return Math.round(value * 100.0) / 100.0;
+    }
+
+    /** Utilise par @PreAuthorize : le compte appartient-il au client du JWT ? */
+    public boolean isOwner(String accountId, Authentication authentication) {
+        return authentication.getPrincipal() instanceof Jwt jwt
+                && jwt.getClaim("customer_id") instanceof Number customerId
+                && accountRepository.findById(accountId)
+                        .filter(a -> a.getCustomerId() == customerId.longValue()).isPresent();
     }
 }

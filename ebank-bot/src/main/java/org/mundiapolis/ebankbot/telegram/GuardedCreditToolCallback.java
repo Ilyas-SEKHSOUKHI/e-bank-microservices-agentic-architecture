@@ -1,5 +1,6 @@
 package org.mundiapolis.ebankbot.telegram;
 
+import org.mundiapolis.ebankbot.telegram.TelegramConfirmationService.CreditDraft;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.ai.chat.model.ToolContext;
@@ -9,6 +10,8 @@ import org.springframework.ai.tool.metadata.ToolMetadata;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.ObjectMapper;
 import tools.jackson.databind.node.ObjectNode;
+
+import java.util.UUID;
 
 /**
  * Décorateur de sécurité autour des outils MCP de credit-service :
@@ -67,7 +70,11 @@ public class GuardedCreditToolCallback implements ToolCallback {
 
         if (toolName.endsWith("submitTelegramCreditRequest") && !turn.confirmationGranted()) {
             log.info("Blocked unconfirmed submitTelegramCreditRequest for chatId={}; requesting explicit confirmation.", turn.chatId());
-            confirmationService.markAwaitingConfirmation(turn.chatId());
+            CreditDraft draft = readDraft(toolInput);
+            if (draft == null) {
+                return "{\"error\":\"Montant positif et durée en mois (nombre entier) requis. Demande au client la valeur manquante.\"}";
+            }
+            confirmationService.awaitConfirmation(turn.chatId(), draft);
             return "{\"status\":\"CONFIRMATION_REQUIRED\",\"message\":\"Aucune demande de crédit n'a encore été créée. Affiche un récapitulatif clair (montant, durée en mois, type) et demande au client de répondre explicitement CONFIRMER ou OUI pour enregistrer sa demande, ou ANNULER pour abandonner.\"}";
         }
 
@@ -81,6 +88,20 @@ public class GuardedCreditToolCallback implements ToolCallback {
             confirmationService.clear(turn.chatId());
         }
         return result;
+    }
+
+    private CreditDraft readDraft(String toolInput) {
+        try {
+            JsonNode input = objectMapper.readTree(toolInput);
+            double amount = input.path("amount").asDouble(0);
+            double duration = input.path("durationMonths").asDouble(0);
+            if (amount <= 0 || duration < 1 || duration > 360 || duration != Math.rint(duration)) {
+                return null;
+            }
+            return new CreditDraft(UUID.randomUUID().toString(), amount, (int) duration, input.path("creditType").asString(""));
+        } catch (RuntimeException e) {
+            return null;
+        }
     }
 
     private String enforceVerifiedTelegramIdentity(String toolName, String rawInput, TelegramTurnContext.TurnState turn) {
@@ -98,8 +119,8 @@ public class GuardedCreditToolCallback implements ToolCallback {
             }
             return objectMapper.writeValueAsString(obj);
         } catch (Exception e) {
-            log.warn("Could not sanitize JSON input for tool {}: {}", toolName, e.getMessage());
-            return rawInput;
+            // Ne jamais transmettre une identite non verifiee : l'appel est abandonne
+            throw new IllegalArgumentException("Arguments invalides pour l'outil " + toolName, e);
         }
     }
 }

@@ -17,4 +17,7 @@ public interface AccountOperationRepository extends JpaRepository<AccountOperati
 
     List<AccountOperation> findByAccountIdAndOperationDateGreaterThanEqualOrderByOperationDateAsc(
             String accountId, LocalDateTime startInclusive);
+
+    /** File d'attente des evenements a publier dans Kafka. */
+    List<AccountOperation> findTop500ByPublishedFalseOrderByIdAsc();
 }

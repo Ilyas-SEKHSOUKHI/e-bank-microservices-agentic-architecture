@@ -108,7 +108,7 @@ import { CreditRequest } from '../../models/ebank.models';
                     </span>
                   </td>
                   <td>{{ c.createdAt | date:'dd/MM/yyyy HH:mm' }}</td>
-                  <td>{{ c.decisionReason || 'En cours d\'étude' }}</td>
+                  <td>{{ c.decisionReason || "En cours d'étude" }}</td>
                 </tr>
               }
             </tbody>

@@ -34,20 +34,26 @@ public class CreditMcpTools {
         );
     }
 
-    @McpTool(description = "Submit a new credit request for a verified Telegram client. Call ONLY after the client explicitly confirmed the recap (amount and duration).")
+    @McpTool(description = "Prepare a credit request for the linked Telegram client. Call it as soon as amount and duration are known: nothing is stored until the client confirms the recap displayed by the chatbot.")
     public Credit submitTelegramCreditRequest(
             @McpToolParam(description = "The verified Telegram chat id of the linked client") String telegramChatId,
             @McpToolParam(description = "Requested credit amount (strictly positive)") double amount,
             @McpToolParam(description = "Requested credit duration in months (1 to 360)") Integer durationMonths,
-            @McpToolParam(description = "Credit type, e.g. CREDIT_CONSOMMATION, CREDIT_IMMOBILIER, CREDIT_AUTO") String creditType) {
+            @McpToolParam(description = "Credit type, e.g. CREDIT_CONSOMMATION, CREDIT_IMMOBILIER, CREDIT_AUTO", required = false) String creditType,
+            @McpToolParam(description = "Reserved for the chatbot, leave empty", required = false) String requestId) {
         TelegramAccountLink link = requireLinkedAccount(telegramChatId);
         return creditService.submitCreditRequest(
                 link.getCustomerId(),
                 amount,
                 durationMonths,
                 creditType,
-                CreditChannel.TELEGRAM
+                CreditChannel.TELEGRAM,
+                requestId == null || requestId.isBlank() ? null : requestId
         );
+    }
+
+    public Credit submitTelegramCreditRequest(String telegramChatId, double amount, Integer durationMonths, String creditType) {
+        return submitTelegramCreditRequest(telegramChatId, amount, durationMonths, creditType, null);
     }
 
     @McpTool(description = "List all credit requests belonging exclusively to the verified Telegram client (extension: tracking credit requests via Telegram)")

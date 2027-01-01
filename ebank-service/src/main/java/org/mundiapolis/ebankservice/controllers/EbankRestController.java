@@ -6,6 +6,8 @@ import org.mundiapolis.ebankservice.entities.AccountOperation;
 import org.mundiapolis.ebankservice.entities.BankAccount;
 import org.mundiapolis.ebankservice.services.EbankService;
 import org.springframework.http.HttpStatus;
+import org.springframework.security.access.prepost.PreAuthorize;
+import org.springframework.security.core.Authentication;
 import org.springframework.web.bind.annotation.*;
 
 import java.util.List;
@@ -21,26 +23,31 @@ public class EbankRestController {
     }
 
     @GetMapping("/accounts")
+    @PreAuthorize("hasRole('CONSEILLER')")
     public List<BankAccount> getAllBankAccounts() {
         return ebankService.getAllBankAccounts();
     }
 
     @GetMapping("/accounts/customer/{customerId}")
+    @PreAuthorize("hasRole('CONSEILLER') or authentication.token.claims['customer_id'] == #customerId")
     public List<BankAccount> getAccountsByCustomer(@PathVariable Long customerId) {
         return ebankService.getAccountsByCustomerId(customerId);
     }
 
     @GetMapping("/accounts/{id}")
+    @PreAuthorize("hasRole('CONSEILLER') or @ebankService.isOwner(#id, authentication)")
     public BankAccount getBankAccountById(@PathVariable String id) {
         return ebankService.getBankAccountById(id);
     }
 
     @PostMapping("/accounts")
+    @PreAuthorize("hasRole('CONSEILLER')")
     public BankAccount save(@RequestBody BankAccount bankAccount) {
         return ebankService.save(bankAccount);
     }
 
     @GetMapping("/accounts/{id}/operations")
+    @PreAuthorize("hasRole('CONSEILLER') or @ebankService.isOwner(#id, authentication)")
     public List<AccountOperation> getAccountOperations(
             @PathVariable String id,
             @RequestParam(name = "month", required = false) String month) {
@@ -51,25 +58,31 @@ public class EbankRestController {
     }
 
     @PostMapping("/accounts/{id}/operations")
+    @PreAuthorize("hasRole('CONSEILLER') or @ebankService.isOwner(#id, authentication)")
     @ResponseStatus(HttpStatus.CREATED)
     public AccountOperation recordOperation(
             @PathVariable String id,
-            @RequestBody OperationRequest request) {
+            @RequestBody OperationRequest request,
+            Authentication authentication) {
+        // Seul un conseiller peut dater une operation : un client ne doit pas modifier un mois deja releve
+        boolean advisor = authentication.getAuthorities().stream().anyMatch(r -> "ROLE_CONSEILLER".equals(r.getAuthority()));
         return ebankService.recordOperation(
                 id,
                 request.type(),
                 request.amount(),
                 request.description(),
-                request.operationDate());
+                advisor ? request.operationDate() : null);
     }
 
     @GetMapping("/operations")
+    @PreAuthorize("hasRole('CONSEILLER')")
     public List<AccountOperation> getOperationsByMonth(
             @RequestParam(name = "month", required = false) String month) {
         return ebankService.getOperationsByMonth(month);
     }
 
     @GetMapping("/accounts/monthly-activity")
+    @PreAuthorize("hasAnyRole('CONSEILLER', 'SERVICE')") // SERVICE : traitement Spring Batch des releves
     public List<AccountMonthlyActivity> getMonthlyActivities(
             @RequestParam(name = "month", required = false) String month) {
         return ebankService.getMonthlyActivities(month);
